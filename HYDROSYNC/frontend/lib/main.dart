@@ -134,6 +134,11 @@ class _DashboardPageState extends State<DashboardPage> {
   Map<String, dynamic> _analysisResponse = {};
   Map<String, dynamic> _modelStatus = {};
   Map<String, dynamic> _simulationControl = {};
+  List<Map<String, dynamic>> _incidents = [];
+  bool _incidentsLoading = false;
+  String? _incidentError;
+  String _incidentFilter = 'all';
+  bool _incidentUpdating = false;
   bool _simulationUpdating = false;
   String? _simulationMessage;
   bool _loading = true;
@@ -149,6 +154,7 @@ class _DashboardPageState extends State<DashboardPage> {
     'AI insights',
     'Scenario Lab',
     'Device management',
+    'Incident Center',
   ];
 
   static const List<Map<String, String>> _scenarioOptions = [
@@ -192,10 +198,17 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
+
     _refreshData();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      _refreshData(background: true);
-    });
+    _refreshIncidents();
+
+    _refreshTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) {
+        _refreshData(background: true);
+        _refreshIncidents();
+      },
+    );
   }
 
   @override
@@ -279,6 +292,123 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
+  Future<void> _refreshIncidents() async {
+    if (_incidentsLoading) return;
+
+    _incidentsLoading = true;
+
+    try {
+      final uri = Uri.parse(
+        '$apiBaseUrl/api/v1/incidents',
+      ).replace(
+        queryParameters: {
+          'device_id': defaultDeviceId,
+          'limit': '100',
+        },
+      );
+
+      final response = await http.get(uri).timeout(
+        const Duration(seconds: 8),
+      );
+
+      if (response.statusCode != 200) {
+        throw Exception(
+          'Incident API returned HTTP ${response.statusCode}',
+        );
+      }
+
+      final decoded = jsonDecode(response.body);
+
+      if (decoded is! Map || decoded['incidents'] is! List) {
+        throw const FormatException(
+          'Unexpected incident API response.',
+        );
+      }
+
+      final incidents = (decoded['incidents'] as List)
+          .whereType<Map>()
+          .map(
+            (item) => Map<String, dynamic>.from(item),
+          )
+          .toList();
+
+      if (!mounted) return;
+
+      setState(() {
+        _incidents = incidents;
+        _incidentError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _incidentError = error.toString();
+      });
+    } finally {
+      _incidentsLoading = false;
+    }
+  }
+
+  Future<void> _updateIncidentStatus(
+    int incidentId,
+    String status,
+  ) async {
+    if (_incidentUpdating) return;
+
+    setState(() {
+      _incidentUpdating = true;
+    });
+
+    try {
+      final uri = Uri.parse(
+        '$apiBaseUrl/api/v1/incidents/$incidentId/status',
+      );
+
+      final response = await http.patch(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'status': status,
+        }),
+      ).timeout(const Duration(seconds: 8));
+
+      if (response.statusCode != 200) {
+        throw Exception(
+          'Status update failed: ${response.body}',
+        );
+      }
+
+      await _refreshIncidents();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Incident #$incidentId updated to $status.',
+          ),
+          backgroundColor: panelRaised,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not update incident: $error'),
+          backgroundColor: dangerColor,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _incidentUpdating = false;
+        });
+      }
+    }
+  }
   Future<void> _updateSimulationControl({
     String? scenario,
     bool? enabled,
@@ -460,6 +590,7 @@ class _DashboardPageState extends State<DashboardPage> {
           _navItem(2, Icons.auto_awesome_rounded, 'AI insights'),
           _navItem(3, Icons.science_outlined, 'Scenario Lab'),
           _navItem(4, Icons.sensors_rounded, 'Device management'),
+          _navItem(5, Icons.warning_amber_rounded, 'Incident Center'),
           const Spacer(),
           Container(
             padding: const EdgeInsets.all(14),
@@ -622,6 +753,7 @@ class _DashboardPageState extends State<DashboardPage> {
           _mobileNavItem(2, Icons.auto_awesome_rounded, 'AI'),
           _mobileNavItem(3, Icons.science_outlined, 'Lab'),
           _mobileNavItem(4, Icons.sensors_rounded, 'Devices'),
+          _mobileNavItem(5, Icons.warning_amber_rounded, 'Alerts'),
         ],
       ),
     );
@@ -677,6 +809,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     2 => _buildInsightsPage(),
                     3 => _buildScenarioLabPage(),
                     4 => _buildDevicesPage(),
+                    5 => _buildIncidentPage(),
                     _ => _buildOverviewPage(),
                   },
                 ],
@@ -1652,6 +1785,583 @@ class _DashboardPageState extends State<DashboardPage> {
       ),
     );
   }
+
+  Widget _buildIncidentPage() {
+  final openCount = _incidents
+      .where((i) => i['status'] == 'open')
+      .length;
+
+  final acknowledgedCount = _incidents
+      .where((i) => i['status'] == 'acknowledged')
+      .length;
+
+  final resolvedCount = _incidents
+      .where((i) => i['status'] == 'resolved')
+      .length;
+
+  final visibleIncidents = _incidents.where((incident) {
+    if (_incidentFilter == 'all') return true;
+    return incident['status'] == _incidentFilter;
+  }).toList();
+
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _pageHeading(
+        'Incident Center',
+        'Monitor, investigate and manage unusual sensor patterns.',
+        trailing: OutlinedButton.icon(
+          onPressed: _refreshIncidents,
+          icon: const Icon(Icons.refresh, size: 16),
+          label: const Text('Refresh'),
+        ),
+      ),
+
+      const SizedBox(height: 22),
+
+      if (_incidentError != null)
+        _panel(
+          child: Text(
+            'Incident API error: $_incidentError',
+            style: const TextStyle(color: dangerColor),
+          ),
+        ),
+
+      if (_incidentError != null)
+        const SizedBox(height: 12),
+
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = constraints.maxWidth >= 850 ? 3 : 1;
+
+          return GridView.count(
+            crossAxisCount: columns,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            childAspectRatio: columns == 3 ? 2.5 : 4.0,
+            children: [
+              _incidentStatCard(
+                'OPEN INCIDENTS',
+                openCount,
+                dangerColor,
+                Icons.warning_amber_rounded,
+              ),
+              _incidentStatCard(
+                'ACKNOWLEDGED',
+                acknowledgedCount,
+                warningColor,
+                Icons.visibility_outlined,
+              ),
+              _incidentStatCard(
+                'RESOLVED',
+                resolvedCount,
+                goodColor,
+                Icons.check_circle_outline,
+              ),
+            ],
+          );
+        },
+      ),
+
+      const SizedBox(height: 24),
+
+      _panel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'INCIDENT HISTORY',
+              style: TextStyle(
+                color: textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                letterSpacing: .6,
+              ),
+            ),
+
+            const SizedBox(height: 14),
+
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _incidentFilterChip('all', 'All'),
+                _incidentFilterChip('open', 'Open'),
+                _incidentFilterChip('acknowledged', 'Acknowledged'),
+                _incidentFilterChip('resolved', 'Resolved'),
+              ],
+            ),
+
+            const SizedBox(height: 18),
+
+            if (_incidentsLoading && _incidents.isEmpty)
+              const Center(
+                child: CircularProgressIndicator(
+                  color: accentColor,
+                ),
+              )
+            else if (visibleIncidents.isEmpty)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 35),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.verified_user_outlined,
+                        color: goodColor,
+                        size: 34,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'No incidents in this category',
+                        style: TextStyle(
+                          color: textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      const Text(
+                        'New incidents will appear automatically.',
+                        style: TextStyle(
+                          color: textSecondary,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              ...visibleIncidents.map(_incidentListItem),
+          ],
+        ),
+      ),
+
+      const SizedBox(height: 14),
+
+      const Text(
+        'Incident severity represents prototype monitoring priority, '
+        'not a confirmed health-risk assessment.',
+        style: TextStyle(
+          color: textSecondary,
+          fontSize: 10,
+          height: 1.5,
+        ),
+      ),
+    ],
+  );
+}
+
+Widget _incidentStatCard(
+  String label,
+  int count,
+  Color color,
+  IconData icon,
+) {
+  return _panel(
+    child: Row(
+      children: [
+        Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: color.withOpacity(.12),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, color: color, size: 21),
+        ),
+        const SizedBox(width: 13),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  color: textSecondary,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: .5,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                '$count',
+                style: const TextStyle(
+                  color: textPrimary,
+                  fontSize: 23,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Widget _incidentFilterChip(String value, String label) {
+  final selected = _incidentFilter == value;
+
+  return ChoiceChip(
+    label: Text(label),
+    selected: selected,
+    onSelected: (_) {
+      setState(() {
+        _incidentFilter = value;
+      });
+    },
+    selectedColor: accentColor.withOpacity(.18),
+    backgroundColor: panelRaised,
+    labelStyle: TextStyle(
+      color: selected ? accentColor : textSecondary,
+      fontSize: 10,
+      fontWeight: FontWeight.w700,
+    ),
+    side: BorderSide(
+      color: selected ? accentColor : borderColor,
+    ),
+  );
+}
+
+Widget _incidentListItem(Map<String, dynamic> incident) {
+  final id = (incident['id'] as num?)?.toInt() ?? 0;
+  final title = incident['title']?.toString() ?? 'Monitoring incident';
+  final classification =
+      incident['classification']?.toString() ?? 'unknown';
+  final severity = incident['severity']?.toString() ?? 'medium';
+  final status = incident['status']?.toString() ?? 'open';
+  final count =
+      (incident['occurrence_count'] as num?)?.toInt() ?? 1;
+
+  final color = severity == 'high'
+      ? dangerColor
+      : warningColor;
+
+  final statusColor = status == 'resolved'
+      ? goodColor
+      : status == 'acknowledged'
+          ? warningColor
+          : dangerColor;
+
+  final lastSeen = DateTime.tryParse(
+    incident['last_seen']?.toString() ?? '',
+  )?.toLocal();
+
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _showIncidentDetails(incident),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: panelRaised,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: borderColor),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 4,
+              height: 55,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(5),
+              ),
+            ),
+
+            const SizedBox(width: 13),
+
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: textPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'INC-$id  •  ${_prettyLabel(classification)}',
+                    style: const TextStyle(
+                      color: textSecondary,
+                      fontSize: 9,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'Device: ${incident['device_id'] ?? defaultDeviceId}'
+                    '  •  Occurrences: $count',
+                    style: const TextStyle(
+                      color: textSecondary,
+                      fontSize: 9,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(width: 8),
+
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  severity.toUpperCase(),
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  status.toUpperCase(),
+                  style: TextStyle(
+                    color: statusColor,
+                    fontSize: 8,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  _formatDateTime(lastSeen),
+                  style: const TextStyle(
+                    color: textSecondary,
+                    fontSize: 8,
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(width: 6),
+            const Icon(
+              Icons.chevron_right,
+              color: textSecondary,
+              size: 18,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+void _showIncidentDetails(Map<String, dynamic> incident) {
+  final id = (incident['id'] as num?)?.toInt() ?? 0;
+  final status = incident['status']?.toString() ?? 'open';
+
+  final recommendations =
+      incident['recommendations'] is List
+          ? incident['recommendations'] as List
+          : [];
+
+  showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      return AlertDialog(
+        backgroundColor: panelBackground,
+        title: Text(
+          incident['title']?.toString() ?? 'Incident details',
+          style: const TextStyle(
+            color: textPrimary,
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'INCIDENT #$id',
+                  style: const TextStyle(
+                    color: accentColor,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+
+                const SizedBox(height: 15),
+
+                _simpleInfoRow(
+                  'Classification',
+                  _prettyLabel(
+                    incident['classification']?.toString() ?? '',
+                  ),
+                ),
+
+                _simpleInfoRow(
+                  'Severity',
+                  _prettyLabel(
+                    incident['severity']?.toString() ?? '',
+                  ),
+                ),
+
+                _simpleInfoRow(
+                  'Status',
+                  _prettyLabel(status),
+                ),
+
+                _simpleInfoRow(
+                  'Device',
+                  incident['device_id']?.toString() ?? 'Unknown',
+                ),
+
+                _simpleInfoRow(
+                  'Occurrences',
+                  '${incident['occurrence_count'] ?? 1}',
+                ),
+
+                const Divider(color: borderColor, height: 25),
+
+                const Text(
+                  'DIAGNOSTIC',
+                  style: TextStyle(
+                    color: cyanColor,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: .7,
+                  ),
+                ),
+
+                const SizedBox(height: 8),
+
+                Text(
+                  incident['diagnostic']?.toString() ??
+                      'No diagnostic information available.',
+                  style: const TextStyle(
+                    color: textPrimary,
+                    fontSize: 12,
+                    height: 1.6,
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                const Text(
+                  'RECOMMENDED ACTIONS',
+                  style: TextStyle(
+                    color: cyanColor,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: .7,
+                  ),
+                ),
+
+                const SizedBox(height: 8),
+
+                if (recommendations.isEmpty)
+                  const Text(
+                    'No recommendations available.',
+                    style: TextStyle(
+                      color: textSecondary,
+                      fontSize: 11,
+                    ),
+                  )
+                else
+                  ...recommendations.map(
+                    (recommendation) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.check_circle_outline,
+                            color: accentColor,
+                            size: 15,
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              recommendation.toString(),
+                              style: const TextStyle(
+                                color: textPrimary,
+                                fontSize: 11,
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                const SizedBox(height: 12),
+
+                const Text(
+                  'These are automated monitoring suggestions. '
+                  'Verify measurements independently before '
+                  'making operational decisions.',
+                  style: TextStyle(
+                    color: textSecondary,
+                    fontSize: 10,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('CLOSE'),
+          ),
+
+          if (status == 'open')
+            OutlinedButton(
+              onPressed: _incidentUpdating
+                  ? null
+                  : () {
+                      Navigator.pop(dialogContext);
+                      _updateIncidentStatus(id, 'acknowledged');
+                    },
+              child: const Text('ACKNOWLEDGE'),
+            ),
+
+          if (status != 'resolved')
+            FilledButton(
+              onPressed: _incidentUpdating
+                  ? null
+                  : () {
+                      Navigator.pop(dialogContext);
+                      _updateIncidentStatus(id, 'resolved');
+                    },
+              style: FilledButton.styleFrom(
+                backgroundColor: goodColor,
+                foregroundColor: pageBackground,
+              ),
+              child: const Text('RESOLVE'),
+            ),
+
+          if (status == 'resolved')
+            OutlinedButton(
+              onPressed: _incidentUpdating
+                  ? null
+                  : () {
+                      Navigator.pop(dialogContext);
+                      _updateIncidentStatus(id, 'open');
+                    },
+              child: const Text('REOPEN'),
+            ),
+        ],
+      );
+    },
+  );
+}
 
   Widget _buildDevicesPage() {
     final latest = _latestReading;

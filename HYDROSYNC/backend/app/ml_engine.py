@@ -23,6 +23,8 @@ FEATURES = [
 ]
 
 
+ANOMALY_Z_THRESHOLD = 3.0
+
 def models_available():
 
     required_files = [
@@ -36,7 +38,6 @@ def models_available():
         (MODEL_DIR / filename).exists()
         for filename in required_files
     )
-
 
 def get_model_status():
 
@@ -58,17 +59,30 @@ def get_model_status():
         "real_world_validated": summary["real_world_validated"],
         "sample_count": summary["sample_count"],
         "training_completed": summary["training_completed"],
+
         "classifier_metrics": summary["classifier_metrics"],
-        "anomaly_metrics": summary["anomaly_metrics"],
-        "statistical_baseline_metrics": summary[
-            "statistical_baseline_metrics"
-        ],
+
+        # Primary detector: statistical baseline.
+        "anomaly_metrics": summary.get(
+            "statistical_baseline_metrics",
+            summary.get("anomaly_metrics", {})
+        ),
+
+        "anomaly_detector": (
+            "Statistical baseline (maximum absolute z-score)"
+        ),
+
+        # Secondary detector: Isolation Forest.
+        "secondary_anomaly_metrics": summary.get(
+            "anomaly_metrics", {}
+        ),
+
+        "secondary_anomaly_detector": "Isolation Forest",
+
         "global_feature_importance": summary[
             "global_feature_importance"
         ]
     }
-
-
 @lru_cache(maxsize=1)
 def load_models():
 
@@ -238,19 +252,64 @@ def analyze_measurements(values):
     )
 
     # ------------------------------------------
-    # ANOMALY DETECTION
+    # PRIMARY ANOMALY DETECTION:
+    # STATISTICAL BASELINE
     # ------------------------------------------
 
-    anomaly_prediction = int(
+    z_scores = {}
+
+    for feature in FEATURES:
+
+        mean = float(reference["mean"][feature])
+
+        std = max(
+            float(reference["std"][feature]),
+            0.0001
+        )
+
+        z_scores[feature] = (
+            clean_values[feature] - mean
+        ) / std
+
+    anomaly_score = max(
+        abs(score)
+        for score in z_scores.values()
+    )
+
+    anomaly_flag = (
+        anomaly_score >= ANOMALY_Z_THRESHOLD
+    )
+
+    flagged_parameters = [
+        {
+            "parameter": feature,
+            "z_score": round(score, 4),
+            "direction": (
+                "above_baseline"
+                if score > 0
+                else "below_baseline"
+            )
+        }
+        for feature, score in z_scores.items()
+        if abs(score) >= ANOMALY_Z_THRESHOLD
+    ]
+
+    # ------------------------------------------
+    # SECONDARY ANOMALY DETECTION:
+    # ISOLATION FOREST
+    # ------------------------------------------
+
+    isolation_prediction = int(
         anomaly_detector.predict(frame)[0]
     )
 
-    anomaly_flag = anomaly_prediction == -1
-
-    anomaly_score = float(
-        -anomaly_detector.decision_function(frame)[0]
+    isolation_flag = (
+        isolation_prediction == -1
     )
 
+    isolation_score = float(
+        -anomaly_detector.decision_function(frame)[0]
+    )
     # ------------------------------------------
     # CONDITION CLASSIFICATION
     # ------------------------------------------
@@ -290,27 +349,52 @@ def analyze_measurements(values):
     )
 
     if anomaly_flag:
-        anomaly_summary = (
-            "Isolation Forest detected a measurement "
-            "pattern unusual relative to the simulated "
-            "normal baseline."
-        )
-    else:
-        anomaly_summary = (
-            "No anomaly was detected relative to the "
-            "simulated normal baseline."
+
+        parameter_names = ", ".join(
+            item["parameter"]
+            for item in flagged_parameters
         )
 
+        anomaly_summary = (
+            "The statistical baseline flagged unusual "
+            f"measurements for: {parameter_names}. "
+            "These parameters exceeded an absolute "
+            f"standardized deviation of "
+            f"{ANOMALY_Z_THRESHOLD:.1f}."
+        )
+
+    else:
+
+        anomaly_summary = (
+            f"No parameter exceeded the "
+            f"{ANOMALY_Z_THRESHOLD:.1f} absolute "
+            "standardized-deviation threshold from "
+            "the synthetic normal baseline."
+        )
     # ------------------------------------------
     # FINAL RESULT
     # ------------------------------------------
 
     return {
         "anomaly_detection": {
+
+            # Primary detector outputs.
             "is_anomaly": anomaly_flag,
             "anomaly_score": round(anomaly_score, 5),
-            "model": "Isolation Forest",
-            "summary": anomaly_summary
+            "model": "Statistical baseline",
+            "threshold": ANOMALY_Z_THRESHOLD,
+            "score_type": "maximum_absolute_z_score",
+            "flagged_parameters": flagged_parameters,
+            "summary": anomaly_summary,
+
+            # Secondary detector outputs.
+            "secondary_detector": {
+                "model": "Isolation Forest",
+                "is_anomaly": isolation_flag,
+                "anomaly_score": round(
+                    isolation_score, 5
+                )
+            }
         },
 
         "classification": {

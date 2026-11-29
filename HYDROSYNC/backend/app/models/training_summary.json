@@ -1,9 +1,13 @@
 {
-    "model_version": "1.0",
-    "training_completed": "2026-11-29T00:55:00.393830+00:00",
+    "model_version": "2.0",
+    "training_completed": "2026-11-29T17:48:52.809181+00:00",
     "training_data": "synthetic",
+    "evaluation_data": "Independent synthetic holdout and synthetic sensor-stress evaluation.",
     "real_world_validated": false,
     "sample_count": 7200,
+    "training_sample_count": 7200,
+    "validation_sample_count": 2400,
+    "stress_test_sample_count": 2400,
     "class_counts": {
         "acidic_shift": 1200,
         "thermal_shift": 1200,
@@ -12,86 +16,312 @@
         "combined_shift": 1200,
         "dissolved_solids_shift": 1200
     },
+    "evaluation_protocol": {
+        "classifier_validation": "400 independently generated samples per class with mild sensor variation.",
+        "anomaly_validation": "95% simulated normal readings and 5% simulated abnormal readings.",
+        "stress_test": "Independent synthetic data with higher measurement noise and sensor offsets.",
+        "limitations": "All evaluation data is synthetic. Metrics do not establish real-world sensor or water-quality accuracy."
+    },
     "classifier_metrics": {
-        "accuracy": 1.0,
-        "macro_f1": 1.0,
-        "weighted_f1": 1.0,
+        "accuracy": 0.8070833333333334,
+        "balanced_accuracy": 0.8070833333333334,
+        "macro_f1": 0.809215388454375,
+        "weighted_f1": 0.8092153884543752,
         "report": {
-            "acidic_shift": {
-                "precision": 1.0,
-                "recall": 1.0,
-                "f1-score": 1.0,
-                "support": 300.0
-            },
-            "combined_shift": {
-                "precision": 1.0,
-                "recall": 1.0,
-                "f1-score": 1.0,
-                "support": 300.0
-            },
-            "dissolved_solids_shift": {
-                "precision": 1.0,
-                "recall": 1.0,
-                "f1-score": 1.0,
-                "support": 300.0
-            },
             "normal": {
-                "precision": 1.0,
-                "recall": 1.0,
-                "f1-score": 1.0,
-                "support": 300.0
-            },
-            "thermal_shift": {
-                "precision": 1.0,
-                "recall": 1.0,
-                "f1-score": 1.0,
-                "support": 300.0
+                "precision": 0.6228070175438597,
+                "recall": 0.71,
+                "f1-score": 0.6635514018691588,
+                "support": 400.0
             },
             "turbidity_shift": {
-                "precision": 1.0,
-                "recall": 1.0,
-                "f1-score": 1.0,
-                "support": 300.0
+                "precision": 0.9035532994923858,
+                "recall": 0.89,
+                "f1-score": 0.8967254408060453,
+                "support": 400.0
             },
-            "accuracy": 1.0,
+            "acidic_shift": {
+                "precision": 0.8299492385786802,
+                "recall": 0.8175,
+                "f1-score": 0.8236775818639799,
+                "support": 400.0
+            },
+            "thermal_shift": {
+                "precision": 0.7816377171215881,
+                "recall": 0.7875,
+                "f1-score": 0.7845579078455791,
+                "support": 400.0
+            },
+            "dissolved_solids_shift": {
+                "precision": 0.7973333333333333,
+                "recall": 0.7475,
+                "f1-score": 0.7716129032258064,
+                "support": 400.0
+            },
+            "combined_shift": {
+                "precision": 0.9417989417989417,
+                "recall": 0.89,
+                "f1-score": 0.9151670951156813,
+                "support": 400.0
+            },
+            "accuracy": 0.8070833333333334,
             "macro avg": {
-                "precision": 1.0,
-                "recall": 1.0,
-                "f1-score": 1.0,
-                "support": 1800.0
+                "precision": 0.812846591311465,
+                "recall": 0.8070833333333334,
+                "f1-score": 0.8092153884543752,
+                "support": 2400.0
             },
             "weighted avg": {
-                "precision": 1.0,
-                "recall": 1.0,
-                "f1-score": 1.0,
-                "support": 1800.0
+                "precision": 0.8128465913114648,
+                "recall": 0.8070833333333334,
+                "f1-score": 0.8092153884543751,
+                "support": 2400.0
             }
-        }
-    },
-    "anomaly_metrics": {
-        "precision": 0.9933259176863182,
-        "recall": 0.5953333333333334,
-        "f1": 0.7444768653605669,
+        },
         "confusion_matrix": [
             [
-                294,
+                284,
+                10,
+                22,
+                45,
+                39,
+                0
+            ],
+            [
+                23,
+                356,
+                5,
+                6,
+                4,
                 6
             ],
             [
-                607,
-                893
+                41,
+                1,
+                327,
+                17,
+                8,
+                6
+            ],
+            [
+                57,
+                4,
+                9,
+                315,
+                15,
+                0
+            ],
+            [
+                51,
+                6,
+                15,
+                19,
+                299,
+                10
+            ],
+            [
+                0,
+                17,
+                16,
+                1,
+                10,
+                356
+            ]
+        ],
+        "class_labels": [
+            "normal",
+            "turbidity_shift",
+            "acidic_shift",
+            "thermal_shift",
+            "dissolved_solids_shift",
+            "combined_shift"
+        ]
+    },
+    "anomaly_metrics": {
+        "precision": 0.3326271186440678,
+        "recall": 0.5233333333333333,
+        "f1": 0.4067357512953368,
+        "actual_anomaly_rate": 0.05,
+        "predicted_alert_rate": 0.07866666666666666,
+        "confusion_matrix": [
+            [
+                5385,
+                315
+            ],
+            [
+                143,
+                157
             ]
         ]
     },
     "statistical_baseline_metrics": {
-        "precision": 0.9993337774816788,
-        "recall": 1.0,
-        "f1": 0.9996667777407531
+        "precision": 0.7261410788381742,
+        "recall": 0.5833333333333334,
+        "f1": 0.6469500924214417,
+        "confusion_matrix": [
+            [
+                5634,
+                66
+            ],
+            [
+                125,
+                175
+            ]
+        ]
+    },
+    "stress_test_metrics": {
+        "classifier_metrics": {
+            "accuracy": 0.7595833333333334,
+            "balanced_accuracy": 0.7595833333333334,
+            "macro_f1": 0.7570950669625592,
+            "weighted_f1": 0.7570950669625591,
+            "report": {
+                "normal": {
+                    "precision": 0.5698005698005698,
+                    "recall": 0.5,
+                    "f1-score": 0.5326231691078562,
+                    "support": 400.0
+                },
+                "turbidity_shift": {
+                    "precision": 0.8046511627906977,
+                    "recall": 0.865,
+                    "f1-score": 0.8337349397590361,
+                    "support": 400.0
+                },
+                "acidic_shift": {
+                    "precision": 0.9072847682119205,
+                    "recall": 0.685,
+                    "f1-score": 0.7806267806267806,
+                    "support": 400.0
+                },
+                "thermal_shift": {
+                    "precision": 0.7123595505617978,
+                    "recall": 0.7925,
+                    "f1-score": 0.7502958579881657,
+                    "support": 400.0
+                },
+                "dissolved_solids_shift": {
+                    "precision": 0.6993464052287581,
+                    "recall": 0.8025,
+                    "f1-score": 0.7473806752037253,
+                    "support": 400.0
+                },
+                "combined_shift": {
+                    "precision": 0.8837772397094431,
+                    "recall": 0.9125,
+                    "f1-score": 0.897908979089791,
+                    "support": 400.0
+                },
+                "accuracy": 0.7595833333333334,
+                "macro avg": {
+                    "precision": 0.7628699493838643,
+                    "recall": 0.7595833333333332,
+                    "f1-score": 0.7570950669625591,
+                    "support": 2400.0
+                },
+                "weighted avg": {
+                    "precision": 0.7628699493838644,
+                    "recall": 0.7595833333333334,
+                    "f1-score": 0.7570950669625591,
+                    "support": 2400.0
+                }
+            },
+            "confusion_matrix": [
+                [
+                    200,
+                    42,
+                    14,
+                    69,
+                    75,
+                    0
+                ],
+                [
+                    25,
+                    346,
+                    1,
+                    6,
+                    9,
+                    13
+                ],
+                [
+                    54,
+                    6,
+                    274,
+                    24,
+                    21,
+                    21
+                ],
+                [
+                    42,
+                    14,
+                    3,
+                    317,
+                    22,
+                    2
+                ],
+                [
+                    29,
+                    7,
+                    3,
+                    28,
+                    321,
+                    12
+                ],
+                [
+                    1,
+                    15,
+                    7,
+                    1,
+                    11,
+                    365
+                ]
+            ],
+            "class_labels": [
+                "normal",
+                "turbidity_shift",
+                "acidic_shift",
+                "thermal_shift",
+                "dissolved_solids_shift",
+                "combined_shift"
+            ]
+        },
+        "anomaly_metrics": {
+            "precision": 0.22629582806573956,
+            "recall": 0.5966666666666667,
+            "f1": 0.3281393217231897,
+            "actual_anomaly_rate": 0.05,
+            "predicted_alert_rate": 0.13183333333333333,
+            "confusion_matrix": [
+                [
+                    5088,
+                    612
+                ],
+                [
+                    121,
+                    179
+                ]
+            ]
+        },
+        "statistical_baseline_metrics": {
+            "precision": 0.5307262569832403,
+            "recall": 0.6333333333333333,
+            "f1": 0.5775075987841946,
+            "confusion_matrix": [
+                [
+                    5532,
+                    168
+                ],
+                [
+                    110,
+                    190
+                ]
+            ]
+        }
     },
     "global_feature_importance": {
-        "ph": 0.2646767553328091,
-        "turbidity_ntu": 0.2706042465538679,
-        "temperature_c": 0.2001126611025844,
-        "tds_ppm": 0.2646063370107386
+        "ph": 0.28320121546853494,
+        "turbidity_ntu": 0.29204382597938994,
+        "temperature_c": 0.16695572135596554,
+        "tds_ppm": 0.2577992371961096
     }
 }
