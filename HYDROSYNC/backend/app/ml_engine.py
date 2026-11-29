@@ -7,6 +7,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
+from .diagnostic_engine import generate_diagnostic
 
 # ==============================================
 # HYDROSYNC ML INFERENCE ENGINE
@@ -323,6 +324,13 @@ def analyze_measurements(values):
         },
 
         "explanation": explanation,
+
+        "diagnostic": generate_diagnostic(
+            condition=predicted_condition,
+            is_anomaly=anomaly_flag,
+            confidence=confidence,
+            explanation=explanation
+        ),
 
         "recommendation": generate_recommendation(
             predicted_condition,

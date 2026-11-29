@@ -133,6 +133,9 @@ class _DashboardPageState extends State<DashboardPage> {
   List<Reading> _readings = [];
   Map<String, dynamic> _analysisResponse = {};
   Map<String, dynamic> _modelStatus = {};
+  Map<String, dynamic> _simulationControl = {};
+  bool _simulationUpdating = false;
+  String? _simulationMessage;
   bool _loading = true;
   bool _apiOnline = false;
   bool _requestInProgress = false;
@@ -144,7 +147,46 @@ class _DashboardPageState extends State<DashboardPage> {
     'Overview',
     'Water analytics',
     'AI insights',
+    'Scenario Lab',
     'Device management',
+  ];
+
+  static const List<Map<String, String>> _scenarioOptions = [
+    {
+      'id': 'cycle',
+      'title': 'Automatic cycle',
+      'description': 'Rotate through normal and all five trained shift categories.',
+    },
+    {
+      'id': 'normal',
+      'title': 'Normal baseline',
+      'description': 'Generate readings around the simulator training baseline.',
+    },
+    {
+      'id': 'turbidity_shift',
+      'title': 'Turbidity shift',
+      'description': 'Simulate a higher turbidity measurement.',
+    },
+    {
+      'id': 'acidic_shift',
+      'title': 'Lower-pH shift',
+      'description': 'Simulate a lower pH measurement.',
+    },
+    {
+      'id': 'thermal_shift',
+      'title': 'Temperature shift',
+      'description': 'Simulate a higher temperature measurement.',
+    },
+    {
+      'id': 'dissolved_solids_shift',
+      'title': 'TDS shift',
+      'description': 'Simulate a higher dissolved-solids measurement.',
+    },
+    {
+      'id': 'combined_shift',
+      'title': 'Combined shift',
+      'description': 'Simulate several measurements changing together.',
+    },
   ];
 
   @override
@@ -180,11 +222,15 @@ class _DashboardPageState extends State<DashboardPage> {
         queryParameters: {'device_id': defaultDeviceId},
       );
       final modelsUri = Uri.parse('$apiBaseUrl/api/v1/models/status');
+      final simulationUri = Uri.parse(
+        '$apiBaseUrl/api/v1/simulation/control/$defaultDeviceId',
+      );
 
       final responses = await Future.wait([
         http.get(readingsUri).timeout(const Duration(seconds: 8)),
         http.get(analysisUri).timeout(const Duration(seconds: 8)),
         http.get(modelsUri).timeout(const Duration(seconds: 8)),
+        http.get(simulationUri).timeout(const Duration(seconds: 8)),
       ]);
 
       for (final response in responses) {
@@ -196,8 +242,12 @@ class _DashboardPageState extends State<DashboardPage> {
       final readingsJson = jsonDecode(responses[0].body);
       final analysisJson = jsonDecode(responses[1].body);
       final modelsJson = jsonDecode(responses[2].body);
+      final simulationJson = jsonDecode(responses[3].body);
 
-      if (readingsJson is! List || analysisJson is! Map || modelsJson is! Map) {
+      if (readingsJson is! List ||
+          analysisJson is! Map ||
+          modelsJson is! Map ||
+          simulationJson is! Map) {
         throw const FormatException('The API returned an unexpected JSON structure.');
       }
 
@@ -211,6 +261,7 @@ class _DashboardPageState extends State<DashboardPage> {
         _readings = readings;
         _analysisResponse = Map<String, dynamic>.from(analysisJson);
         _modelStatus = Map<String, dynamic>.from(modelsJson);
+        _simulationControl = Map<String, dynamic>.from(simulationJson);
         _apiOnline = true;
         _loading = false;
         _errorMessage = null;
@@ -228,7 +279,62 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
-  String _shortBody(String body) {
+  Future<void> _updateSimulationControl({
+    String? scenario,
+    bool? enabled,
+  }) async {
+    if (_simulationUpdating) return;
+
+    final currentScenario = _simulationControl['scenario']?.toString() ?? 'cycle';
+    final currentEnabled = _simulationControl['enabled'] != false;
+    final payload = <String, dynamic>{
+      'device_id': defaultDeviceId,
+      'scenario': scenario ?? currentScenario,
+      'enabled': enabled ?? currentEnabled,
+    };
+
+    setState(() {
+      _simulationUpdating = true;
+      _simulationMessage = null;
+    });
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$apiBaseUrl/api/v1/simulation/control'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 8));
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('HTTP ${response.statusCode}: ${_shortBody(response.body)}');
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map) {
+        throw const FormatException('Unexpected simulation-control response.');
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _simulationControl = Map<String, dynamic>.from(decoded);
+        _simulationMessage = 'Simulation control updated. The simulator applies changes on its next cycle.';
+      });
+      _refreshData(background: true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _simulationMessage = 'Could not update simulation: ${_friendlyError(error)}';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _simulationUpdating = false);
+      }
+    }
+  }
+
+    String _shortBody(String body) {
     final compact = body.replaceAll(RegExp(r'\s+'), ' ').trim();
     return compact.length > 120 ? '${compact.substring(0, 120)}…' : compact;
   }
@@ -256,6 +362,7 @@ class _DashboardPageState extends State<DashboardPage> {
   Map<String, dynamic> get _classification => _map(_analysis['classification']);
   Map<String, dynamic> get _anomaly => _map(_analysis['anomaly_detection']);
   Map<String, dynamic> get _explanation => _map(_analysis['explanation']);
+  Map<String, dynamic> get _diagnostic => _map(_analysis['diagnostic']);
   Map<String, dynamic> get _classifierMetrics => _map(_modelStatus['classifier_metrics']);
   Map<String, dynamic> get _anomalyMetrics => _map(_modelStatus['anomaly_metrics']);
   Map<String, dynamic> get _featureImportance => _map(_modelStatus['global_feature_importance']);
@@ -351,7 +458,8 @@ class _DashboardPageState extends State<DashboardPage> {
           _navItem(0, Icons.grid_view_rounded, 'Overview'),
           _navItem(1, Icons.show_chart_rounded, 'Water analytics'),
           _navItem(2, Icons.auto_awesome_rounded, 'AI insights'),
-          _navItem(3, Icons.sensors_rounded, 'Device management'),
+          _navItem(3, Icons.science_outlined, 'Scenario Lab'),
+          _navItem(4, Icons.sensors_rounded, 'Device management'),
           const Spacer(),
           Container(
             padding: const EdgeInsets.all(14),
@@ -512,7 +620,8 @@ class _DashboardPageState extends State<DashboardPage> {
           _mobileNavItem(0, Icons.grid_view_rounded, 'Overview'),
           _mobileNavItem(1, Icons.show_chart_rounded, 'Analytics'),
           _mobileNavItem(2, Icons.auto_awesome_rounded, 'AI'),
-          _mobileNavItem(3, Icons.sensors_rounded, 'Devices'),
+          _mobileNavItem(3, Icons.science_outlined, 'Lab'),
+          _mobileNavItem(4, Icons.sensors_rounded, 'Devices'),
         ],
       ),
     );
@@ -566,7 +675,8 @@ class _DashboardPageState extends State<DashboardPage> {
                   switch (_selectedPage) {
                     1 => _buildAnalyticsPage(),
                     2 => _buildInsightsPage(),
-                    3 => _buildDevicesPage(),
+                    3 => _buildScenarioLabPage(),
+                    4 => _buildDevicesPage(),
                     _ => _buildOverviewPage(),
                   },
                 ],
@@ -1143,6 +1253,8 @@ class _DashboardPageState extends State<DashboardPage> {
         const SizedBox(height: 16),
         _buildFeatureImportancePanel(),
         const SizedBox(height: 16),
+        _buildDiagnosticPanel(),
+        const SizedBox(height: 16),
         _panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1152,6 +1264,275 @@ class _DashboardPageState extends State<DashboardPage> {
               Text(recommendation, style: const TextStyle(color: textPrimary, fontSize: 12, height: 1.5)),
               const SizedBox(height: 10),
               const Text('HYDROSYNC is a research prototype. Its outputs are not a certified assessment of drinking-water safety or contamination.', style: TextStyle(color: warningColor, fontSize: 10, height: 1.5)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDiagnosticPanel() {
+    final diagnostic = _diagnostic;
+    if (diagnostic.isEmpty) {
+      return _panel(
+        child: const Text(
+          'Diagnostic Advisor data is not available yet. Confirm that the backend diagnostic module is connected to the ML engine.',
+          style: TextStyle(color: textSecondary, fontSize: 11, height: 1.5),
+        ),
+      );
+    }
+
+    final status = diagnostic['status']?.toString() ?? 'unknown';
+    final statusColor = status == 'routine'
+        ? goodColor
+        : status == 'uncertain'
+            ? warningColor
+            : dangerColor;
+    final explanations = diagnostic['possible_explanations'] is List
+        ? (diagnostic['possible_explanations'] as List)
+        : const <dynamic>[];
+    final evidence = diagnostic['evidence'] is List
+        ? (diagnostic['evidence'] as List)
+        : const <dynamic>[];
+    final actions = diagnostic['recommended_actions'] is List
+        ? (diagnostic['recommended_actions'] as List)
+        : const <dynamic>[];
+
+    return _panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'DIAGNOSTIC ADVISOR',
+                  style: TextStyle(color: textSecondary, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1),
+                ),
+              ),
+              _smallStatusBadge(status.toUpperCase(), statusColor),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            diagnostic['title']?.toString() ?? 'Diagnostic result',
+            style: const TextStyle(color: textPrimary, fontSize: 19, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            diagnostic['summary']?.toString() ?? 'No diagnostic summary is available.',
+            style: const TextStyle(color: textSecondary, fontSize: 11, height: 1.5),
+          ),
+          if (evidence.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Text('SUPPORTING MEASUREMENT EVIDENCE', style: TextStyle(color: textSecondary, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .8)),
+            const SizedBox(height: 7),
+            ...evidence.take(4).map((item) {
+              final row = _map(item);
+              final deviation = (row['baseline_deviation'] as num?)?.toDouble();
+              final observed = row['observed_value'];
+              return _simpleInfoRow(
+                _prettyLabel(row['parameter']?.toString() ?? 'Parameter'),
+                '${observed ?? '—'}  •  ${deviation == null ? '—' : '${deviation >= 0 ? '+' : ''}${deviation.toStringAsFixed(2)} SD'}',
+              );
+            }),
+          ],
+          if (explanations.isNotEmpty) ...[
+            const SizedBox(height: 15),
+            const Text('POSSIBLE EXPLANATIONS', style: TextStyle(color: textSecondary, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .8)),
+            const SizedBox(height: 7),
+            ...explanations.map((item) => _bulletText(item.toString())),
+          ],
+          if (actions.isNotEmpty) ...[
+            const SizedBox(height: 15),
+            const Text('RECOMMENDED NEXT STEPS', style: TextStyle(color: textSecondary, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .8)),
+            const SizedBox(height: 7),
+            ...actions.map((item) {
+              final action = _map(item);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 11),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 23,
+                      height: 23,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: accentColor.withOpacity(.12), borderRadius: BorderRadius.circular(7)),
+                      child: const Icon(Icons.checklist_rounded, color: accentColor, size: 14),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(action['action']?.toString() ?? 'Review this measurement.', style: const TextStyle(color: textPrimary, fontSize: 10, height: 1.45, fontWeight: FontWeight.w600)),
+                          if (action['reason'] != null) ...[
+                            const SizedBox(height: 3),
+                            Text(action['reason'].toString(), style: const TextStyle(color: textSecondary, fontSize: 9, height: 1.4)),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(color: warningColor.withOpacity(.07), borderRadius: BorderRadius.circular(9), border: Border.all(color: warningColor.withOpacity(.2))),
+            child: Text(
+              diagnostic['limitations']?.toString() ?? 'This prototype is not validated for determining drinking-water safety.',
+              style: const TextStyle(color: textSecondary, fontSize: 9, height: 1.5),
+            ),
+          ),
+          if (diagnostic['professional_testing_recommended'] == true) ...[
+            const SizedBox(height: 10),
+            const Text('Professional testing is recommended if the unusual pattern is confirmed.', style: TextStyle(color: warningColor, fontSize: 10, fontWeight: FontWeight.w700)),
+          ],
+          if (diagnostic['escalation_guidance'] != null) ...[
+            const SizedBox(height: 7),
+            Text(diagnostic['escalation_guidance'].toString(), style: const TextStyle(color: textSecondary, fontSize: 9, height: 1.45)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _bulletText(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('•  ', style: TextStyle(color: accentColor, fontSize: 11)),
+          Expanded(child: Text(text, style: const TextStyle(color: textSecondary, fontSize: 10, height: 1.45))),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScenarioLabPage() {
+    final activeScenario = _simulationControl['scenario']?.toString() ?? 'cycle';
+    final enabled = _simulationControl['enabled'] != false;
+    final updatedAt = DateTime.tryParse(_simulationControl['updated_at']?.toString() ?? '')?.toLocal();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _pageHeading(
+          'Scenario Lab',
+          'Control synthetic sensor conditions and observe how HYDROSYNC responds.',
+        ),
+        const SizedBox(height: 18),
+        _panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.tune_rounded, color: accentColor, size: 21),
+                  const SizedBox(width: 9),
+                  const Expanded(child: Text('SIMULATION CONTROL', style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.w800))),
+                  _smallStatusBadge(enabled ? 'RUNNING' : 'PAUSED', enabled ? goodColor : warningColor),
+                ],
+              ),
+              const SizedBox(height: 13),
+              _simpleInfoRow('Device', defaultDeviceId),
+              _simpleInfoRow('Selected scenario', _prettyLabel(activeScenario)),
+              _simpleInfoRow('Last control update', updatedAt == null ? 'Default / not changed' : _formatDateTime(updatedAt)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 9,
+                runSpacing: 9,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _simulationUpdating ? null : () => _updateSimulationControl(enabled: !enabled),
+                    icon: Icon(enabled ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                    label: Text(enabled ? 'PAUSE SIMULATOR' : 'RESUME SIMULATOR'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _simulationUpdating ? null : () => _updateSimulationControl(scenario: 'normal', enabled: true),
+                    icon: const Icon(Icons.restart_alt_rounded),
+                    label: const Text('RETURN TO NORMAL'),
+                  ),
+                  if (_simulationUpdating)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                      child: SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: accentColor)),
+                    ),
+                ],
+              ),
+              if (_simulationMessage != null) ...[
+                const SizedBox(height: 10),
+                Text(_simulationMessage!, style: TextStyle(color: _simulationMessage!.startsWith('Could not') ? dangerColor : accentColor, fontSize: 10, height: 1.45)),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text('SELECT A SCENARIO', style: TextStyle(color: textSecondary, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1)),
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = constraints.maxWidth >= 900 ? 3 : constraints.maxWidth >= 560 ? 2 : 1;
+            final spacing = 12.0;
+            final width = (constraints.maxWidth - spacing * (columns - 1)) / columns;
+            return Wrap(
+              spacing: spacing,
+              runSpacing: spacing,
+              children: _scenarioOptions.map((option) {
+                final id = option['id']!;
+                final selected = id == activeScenario;
+                return SizedBox(
+                  width: width,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(13),
+                    onTap: _simulationUpdating ? null : () => _updateSimulationControl(scenario: id, enabled: true),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: selected ? accentColor.withOpacity(.09) : panelBackground,
+                        borderRadius: BorderRadius.circular(13),
+                        border: Border.all(color: selected ? accentColor.withOpacity(.6) : borderColor),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(child: Text(option['title']!, style: const TextStyle(color: textPrimary, fontSize: 12, fontWeight: FontWeight.w800))),
+                              if (selected) const Icon(Icons.check_circle_rounded, color: accentColor, size: 17),
+                            ],
+                          ),
+                          const SizedBox(height: 7),
+                          Text(option['description']!, style: const TextStyle(color: textSecondary, fontSize: 10, height: 1.45)),
+                          const SizedBox(height: 12),
+                          Text(selected ? (enabled ? 'ACTIVE SCENARIO' : 'SELECTED • PAUSED') : 'SELECT SCENARIO', style: TextStyle(color: selected ? accentColor : textSecondary, fontSize: 8, fontWeight: FontWeight.w900, letterSpacing: .7)),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            );
+          },
+        ),
+        const SizedBox(height: 16),
+        _panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('HOW TO RUN A DEMONSTRATION', style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              _bulletText('Keep FastAPI and the HYDROSYNC simulator running in their terminal windows.'),
+              _bulletText('Select a scenario above. The simulator checks the control setting on its next polling cycle.'),
+              _bulletText('Open AI insights to see the classification, anomaly result, diagnostic evidence and recommended checks.'),
+              const SizedBox(height: 10),
+              const Text('All scenarios use synthetic measurements aligned with the current training-data distributions. They are demonstrations, not real water samples or validated contamination tests.', style: TextStyle(color: warningColor, fontSize: 9, height: 1.5)),
             ],
           ),
         ),
