@@ -1,6 +1,32 @@
-Component, Cost, Link
-Raspberry Pi Pico W, $8.45 CAD, https://www.pishop.ca/product/raspberry-pi-pico-w
-DFRobot Gravity Turbidity Sensor, $14.70 CAD, https://www.digikey.ca/en/products/detail/dfrobot/SEN0189/6588606
-DS18B20 Temperature Sensor, $2.70 CAD, https://www.amazon.ca/-/fr/DS18B20-Capteur-temp%C3%A9rature-thermique-num%C3%A9rique/dp/B09SWMJM6R?source=ps-sl-shoppingads-lpcontext&ref_=fplfs&smid=A3KAKSP1F9N2ZH&th=1
-PH Electrode Probe and Sensor, $22.31 CAD, https://www.amazon.ca/Electrode-PH-Value-Detection-Regulator-Concentration/dp/B0F26TKM8B?source=ps-sl-shoppingads-lpcontext&ref_=fplfs&psc=1&smid=A1Q9SM1I68N7JH
-TDS Sensor Module, $11.16 CAD, https://www.amazon.ca/Accuracy-Waterproof-Conductivity-Measurement-Hydroponic/dp/B0D91181TH?utm_source=chatgpt.com
+## Bill of Materials (BOM)
+
+The following components form the core hardware configuration of HYDROSYNC. The system combines a microcontroller with multiple water-quality sensors to collect environmental measurements for processing, monitoring, and machine-learning analysis.
+
+| Component | Purpose | Cost (CAD) | Purchase Link |
+|---|---|---:|---|
+| Raspberry Pi Pico W | Microcontroller for sensor data acquisition and wireless communication | $8.45 | [PiShop](https://www.pishop.ca/product/raspberry-pi-pico-w) |
+| DFRobot Gravity Turbidity Sensor | Measures water turbidity to assess clarity and suspended particles | $14.70 | [DigiKey](https://www.digikey.ca/en/products/detail/dfrobot/SEN0189/6588606) |
+| DS18B20 Temperature Sensor | Measures water temperature | $2.70 | [Amazon Canada](https://www.amazon.ca/-/fr/DS18B20-Capteur-temp%C3%A9rature-thermique-num%C3%A9rique/dp/B09SWMJM6R?source=ps-sl-shoppingads-lpcontext&ref_=fplfs&smid=A3KAKSP1F9N2ZH&th=1) |
+| pH Electrode Probe and Sensor Module | Measures water pH to assess acidity and alkalinity | $22.31 | [Amazon Canada](https://www.amazon.ca/Electrode-PH-Value-Detection-Regulator-Concentration/dp/B0F26TKM8B?source=ps-sl-shoppingads-lpcontext&ref_=fplfs&psc=1&smid=A1Q9SM1I68N7JH) |
+| TDS Sensor Module | Estimates total dissolved solids through electrical conductivity measurements | $11.16 | [Amazon Canada](https://www.amazon.ca/Accuracy-Waterproof-Conductivity-Measurement-Hydroponic/dp/B0D91181TH?utm_source=chatgpt.com) |
+| **Total** | | **$59.32 CAD** | |
+
+### Hardware Capabilities
+
+The selected components enable HYDROSYNC to collect four complementary water-quality measurements:
+
+- **Temperature:** Monitors thermal conditions using the DS18B20.
+- **pH:** Measures acidity and alkalinity using the pH electrode and sensor module.
+- **Turbidity:** Assesses water clarity using the DFRobot turbidity sensor.
+- **Total Dissolved Solids (TDS):** Estimates dissolved-solids concentration using conductivity measurements.
+
+### Cost Summary
+
+| Category | Cost |
+|---|---:|
+| Microcontroller | $8.45 |
+| Water-quality sensors | $50.87 |
+| **Total Hardware Cost** | **$59.32 CAD** |
+
+*Note: Prices are listed in Canadian dollars and may change. Shipping, taxes, calibration solutions, wiring, connectors, and additional assembly materials are not included. The listed total represents the five primary components only.*
+
